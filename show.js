@@ -31,6 +31,9 @@ let running = false;
 let timerId = null;
 let waitTimeoutId = null;
 let videoEndedHandler = null;
+let videoPollId = null;
+let focusWatchId = null;
+let hadFocus = true;
 let currentMediaUrl = null;
 
 function currentUrl() {
@@ -47,6 +50,8 @@ function stop() {
     running = false;
     if (timerId !== null) { clearTimeout(timerId); timerId = null; }
     if (waitTimeoutId !== null) { clearTimeout(waitTimeoutId); waitTimeoutId = null; }
+    if (videoPollId !== null) { clearInterval(videoPollId); videoPollId = null; }
+    if (focusWatchId !== null) { clearInterval(focusWatchId); focusWatchId = null; }
     if (videoEndedHandler !== null) {
         window.removeEventListener("message", videoEndedHandler);
         videoEndedHandler = null;
@@ -96,6 +101,7 @@ function showMedia(mediaUrl) {
     const sec = parseFloat(intervalInput.value) || 5;
     const isVideo = /\.(mp4|webm|ogv|mov|m4v)(\?|$)/i.test(mediaUrl);
     if (isVideo) {
+        startFocusWatch();
         waitUntilVideoEnds(() => {
             waitTimeoutId = null;
             videoEndedHandler = null;
@@ -122,32 +128,61 @@ function showMedia(mediaUrl) {
 }
 
 function waitUntilVideoEnds(onEnded, sec) {
+    console.log("[video] waitUntilVideoEnds started. media:", currentMediaUrl, "sec:", sec);
     // Fallback in case the ended event is missed entirely.
     waitTimeoutId = setTimeout(() => {
+        console.log("[video] fallback timeout fired. running:", running);
         if (running) onEnded();
     }, (sec + 120) * 1000);
 
     const checkEnded = () => {
         try {
             const video = frame.contentDocument?.querySelector("video");
-            if (!video) return;
+            if (!video) {
+                console.log("[video] checkEnded: no video element found in frame");
+                return;
+            }
             if (video.ended) {
+                console.log("[video] checkEnded: video already ended");
                 onVideoEnded();
             } else {
+                console.log("[video] checkEnded: attaching ended listener, duration:", video.duration);
                 video.addEventListener("ended", onVideoEnded, { once: true });
             }
-        } catch {
+        } catch (err) {
             // Cross-origin or not loaded yet; rely on the content script ping.
+            console.log("[video] checkEnded threw:", err.message);
         }
     };
-    frame.addEventListener("load", checkEnded, { once: true });
+    frame.addEventListener("load", () => {
+        console.log("[video] frame load event fired");
+        checkEnded();
+    }, { once: true });
     // Direct video documents may render with ended already true before load fires.
     setTimeout(checkEnded, 100);
+
+    // Poll video.ended as a backup: the ended event can be missed if the
+    // iframe's media document is rebuilt and the listener is lost.
+    if (videoPollId !== null) clearInterval(videoPollId);
+    videoPollId = setInterval(() => {
+        if (!running) { clearInterval(videoPollId); videoPollId = null; return; }
+        try {
+            const video = frame.contentDocument?.querySelector("video");
+            if (video?.ended) {
+                console.log("[video] poll detected ended video");
+                onVideoEnded();
+            }
+        } catch {
+            // Cross-origin; rely on events and the content script ping.
+        }
+    }, 500);
 }
 
 function onVideoEnded() {
+    console.log("[video] onVideoEnded called. running:", running, "media:", currentMediaUrl);
     if (!running) return;
     if (waitTimeoutId !== null) { clearTimeout(waitTimeoutId); waitTimeoutId = null; }
+    if (videoPollId !== null) { clearInterval(videoPollId); videoPollId = null; }
     if (videoEndedHandler !== null) {
         window.removeEventListener("message", videoEndedHandler);
         videoEndedHandler = null;
@@ -251,18 +286,38 @@ playPauseBtn.addEventListener("click", () => {
 });
 
 // Auto-stop when the window regains focus (e.g. cursor comes from another monitor)
-function autoPauseOnFocus() {
+function autoPauseOnFocus(source) {
+    console.log("[focus] autoPauseOnFocus from", source, ". running:", running, "media:", currentMediaUrl, "hasFocus:", document.hasFocus(), "visibility:", document.visibilityState);
     if (running) {
         console.log("Auto-paused (window gained focus). URL:", currentUrl(), "media:", currentMediaUrl);
         stop();
         updatePlayPauseBtn();
     }
 }
-window.addEventListener("focus", autoPauseOnFocus);
+window.addEventListener("focus", () => autoPauseOnFocus("focus event"));
+window.addEventListener("focusin", () => autoPauseOnFocus("focusin event"));
 // Backup: the focus event can be missed if the page wasn't the active document.
 document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && document.hasFocus()) autoPauseOnFocus();
+    console.log("[focus] visibilitychange. visibility:", document.visibilityState, "hasFocus:", document.hasFocus());
+    if (document.visibilityState === "visible" && document.hasFocus()) autoPauseOnFocus("visibilitychange");
 });
+
+// Firefox can swallow the focus event after an iframe video ends, so also poll
+// the focus state and pause when focus returns to the page.
+function startFocusWatch() {
+    if (focusWatchId !== null) return;
+    hadFocus = document.hasFocus();
+    console.log("[focus] focus watch started. hadFocus:", hadFocus);
+    focusWatchId = setInterval(() => {
+        if (!running) { clearInterval(focusWatchId); focusWatchId = null; return; }
+        const focused = document.hasFocus();
+        if (focused && !hadFocus) {
+            console.log("[focus] focus watch: focus regained");
+            autoPauseOnFocus("focus watch poll");
+        }
+        hadFocus = focused;
+    }, 300);
+}
 
 // Restore settings
 window.addEventListener("DOMContentLoaded", async () => {

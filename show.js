@@ -99,7 +99,7 @@ function showMedia(mediaUrl) {
         waitUntilVideoEnds(() => {
             waitTimeoutId = null;
             videoEndedHandler = null;
-            setInterval2(sec);
+            nextItem();
         }, sec);
 
         // Content script ping, in case the video ends before anything listens for it.
@@ -152,7 +152,7 @@ function onVideoEnded() {
         window.removeEventListener("message", videoEndedHandler);
         videoEndedHandler = null;
     }
-    setInterval2(parseFloat(intervalInput.value) || 5);
+    nextItem();
 }
 
 async function getEntry(jsonUrl) {

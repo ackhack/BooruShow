@@ -96,12 +96,6 @@
       <iframe id="frame"></iframe>
     </div>
   </div>
-  <script>
-    // Firefox-only storage API shim so the page also works without the extension.
-    window.browser = window.browser || {
-        storage: { local: { get: async () => ({}), set: async () => {} } }
-    };
-  </script>
   <script src="show.js"></script>
 </body>
 </html>

@@ -1,16 +1,15 @@
 {
     "manifest_version": 3,
     "name": "Booru Show",
-    "version": "1.0",
+    "version": "1.1",
     "browser_specific_settings": {
         "gecko": {
             "id": "boorushow@ackhack"
         }
     },
     "permissions": [
-        "tabs",
         "storage",
-        "webRequest"
+        "tabs"
     ],
     "content_security_policy": {
         "extension_pages": "script-src 'self'; object-src 'self';"
@@ -21,7 +20,7 @@
         ]
     },
     "action": {
-        "default_popup": "popup.html",
+        "default_title": "Open Booru Show",
         "default_icon": {
             "64": "icon.png"
         }
@@ -32,7 +31,8 @@
     "content_scripts": [
         {
           "matches": ["<all_urls>"],
-          "js": ["tab-content.js"]
+          "js": ["tab-content.js"],
+          "all_frames": true
         }
       ]
-}
+  }

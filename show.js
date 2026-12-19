@@ -251,12 +251,17 @@ playPauseBtn.addEventListener("click", () => {
 });
 
 // Auto-stop when the window regains focus (e.g. cursor comes from another monitor)
-window.addEventListener("focus", () => {
+function autoPauseOnFocus() {
     if (running) {
         console.log("Auto-paused (window gained focus). URL:", currentUrl(), "media:", currentMediaUrl);
         stop();
         updatePlayPauseBtn();
     }
+}
+window.addEventListener("focus", autoPauseOnFocus);
+// Backup: the focus event can be missed if the page wasn't the active document.
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && document.hasFocus()) autoPauseOnFocus();
 });
 
 // Restore settings

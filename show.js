@@ -36,9 +36,44 @@ let focusWatchId = null;
 let hadFocus = true;
 let currentMediaUrl = null;
 let currentPostId = null;
+let currentScore = 0;
+let currentFav = null; // null = unknown, true = favorited, false = not
+let apiBase = null;
 
 function currentUrl() {
     return urlInput.value.trim();
+}
+
+// The API base is the origin of the posts.json URL the user pasted in.
+function refreshApiBase() {
+    try {
+        apiBase = new URL(currentUrl()).origin;
+    } catch {
+        apiBase = null;
+    }
+}
+
+function requestJson(method, url, body) {
+    return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open(method, url, true);
+        // Ride the user's booru session cookie; harmless on same-origin.
+        xhr.withCredentials = true;
+        xhr.responseType = "json";
+        xhr.onload = () => {
+            let data = null;
+            try { data = xhr.response; } catch { /* non-JSON body */ }
+            resolve({ status: xhr.status, data });
+        };
+        xhr.onerror = () => reject(new Error("Network error"));
+        xhr.ontimeout = () => reject(new Error("Timeout"));
+        if (body !== undefined) {
+            xhr.setRequestHeader("Content-Type", "application/json");
+            xhr.send(JSON.stringify(body));
+        } else {
+            xhr.send();
+        }
+    });
 }
 
 function setInterval2(sec) {
@@ -63,6 +98,7 @@ async function play() {
     const url = currentUrl();
     console.log("Play requested. URL:", url);
     if (!url) return;
+    refreshApiBase();
     stop();
     running = true;
     updatePlayPauseBtn();
@@ -83,6 +119,9 @@ async function nextItem() {
     const item = entry.data[entry.index++];
     if (entry.index >= entry.data.length) cache.delete(url);
     currentPostId = item?.id ?? null;
+    currentScore = item?.score ?? 0;
+    currentFav = null;
+    fetchVoteState(item);
 
     const variants = item?.media_asset?.variants;
     const mediaUrl = Array.isArray(variants) && variants.length > 0
@@ -192,6 +231,72 @@ function onVideoEnded() {
     nextItem();
 }
 
+async function fetchVoteState(item) {
+    if (!apiBase || !item?.id) return;
+    const id = item.id;
+    requestJson("GET", `${apiBase}/posts/${id}.json`)
+        .then(({ status, data }) => {
+            if (currentPostId !== id) return;
+            if (status >= 200 && status < 300 && data) {
+                currentScore = data.score ?? 0;
+                currentFav = Boolean(data.is_favorited ?? data.is_faved ?? null);
+                console.log("[vote] state for post", id, ": score", currentScore, "favorited", currentFav);
+            }
+        })
+        .catch((err) => console.log("[vote] state fetch failed:", err.message));
+    requestJson("GET", `${apiBase}/post_votes.json?search[post_id]=${id}`)
+        .then(({ status, data }) => {
+            if (currentPostId !== id) return;
+            if (status >= 200 && status < 300 && Array.isArray(data) && data.length > 0) {
+                // A vote record for the current user exists on this post.
+                currentScore = data[0].score ?? currentScore;
+                console.log("[vote] own vote for post", id, ":", currentScore);
+            }
+        })
+        .catch((err) => console.log("[vote] own-vote fetch failed:", err.message));
+}
+
+async function actOnPost(action) {
+    if (!currentPostId || !apiBase) {
+        console.warn("No post to act on (id:", currentPostId, "apiBase:", apiBase, ")");
+        return;
+    }
+    const id = currentPostId;
+    try {
+        if (action === "up" || action === "down") {
+            const want = action === "up" ? 1 : -1;
+            // Toggle: clicking the same vote again removes it.
+            const score = currentScore === want ? 0 : want;
+            const { status, data } = await requestJson("POST", `${apiBase}/posts/${id}/votes.json`, {
+                post_vote: { post_id: id, score },
+            });
+            if (status >= 200 && status < 300) {
+                currentScore = score;
+                const label = score === 0 ? "removed vote on" : action === "up" ? "upvoted" : "downvoted";
+                console.log(`[vote] ${label} post ${id} (score ${score})`);
+            } else {
+                console.warn(`[vote] failed (${status}):`, data);
+            }
+        } else if (action === "fav") {
+            if (currentFav === true) {
+                console.log("[fav] post", id, "is already favorited");
+                return;
+            }
+            const { status, data } = await requestJson("POST", `${apiBase}/favorites.json`, {
+                favorite: { post_id: id },
+            });
+            if (status >= 200 && status < 300) {
+                currentFav = true;
+                console.log("[fav] favorited post", id);
+            } else {
+                console.warn("[fav] failed:", status, data);
+            }
+        }
+    } catch (err) {
+        console.error("[vote] request error:", err.message);
+    }
+}
+
 async function getEntry(jsonUrl) {
     let entry = cache.get(jsonUrl);
     if (entry && Array.isArray(entry.data) && entry.index < entry.data.length) return entry;
@@ -262,17 +367,9 @@ document.getElementById("toggleSideBtn").addEventListener("click", () => {
     document.getElementById("main").classList.toggle("sidebar-right");
 });
 
-document.getElementById("favBtn").addEventListener("click", () => {
-    console.log("Favorite: post id:", currentPostId, "url:", currentUrl(), "media:", currentMediaUrl);
-});
-
-document.getElementById("upBtn").addEventListener("click", () => {
-    console.log("Upvote: post id:", currentPostId, "url:", currentUrl(), "media:", currentMediaUrl);
-});
-
-document.getElementById("downBtn").addEventListener("click", () => {
-    console.log("Downvote: post id:", currentPostId, "url:", currentUrl(), "media:", currentMediaUrl);
-});
+document.getElementById("favBtn").addEventListener("click", () => actOnPost("fav"));
+document.getElementById("upBtn").addEventListener("click", () => actOnPost("up"));
+document.getElementById("downBtn").addEventListener("click", () => actOnPost("down"));
 
 const playPauseBtn = document.getElementById("playPauseBtn");
 

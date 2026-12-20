@@ -30,6 +30,7 @@ const apiKeyInput = document.getElementById("apiKeyInput");
 const cache = new Map(); // jsonUrl -> { data, index }
 
 let running = false;
+let pendingStop = false; // set by pause/focus-regain; stops the cycle when the next entry would be shown
 let timerId = null;
 let waitTimeoutId = null;
 let videoEndedHandler = null;
@@ -89,6 +90,7 @@ function setInterval2(sec) {
 
 function stop() {
     running = false;
+    pendingStop = false;
     if (timerId !== null) { clearTimeout(timerId); timerId = null; }
     if (waitTimeoutId !== null) { clearTimeout(waitTimeoutId); waitTimeoutId = null; }
     if (videoPollId !== null) { clearInterval(videoPollId); videoPollId = null; }
@@ -116,6 +118,12 @@ async function play() {
 
 async function nextItem() {
     if (!running) return;
+    if (pendingStop) {
+        console.log("[stop] pending stop reached; halting cycle before showing next entry");
+        stop();
+        updatePlayPauseBtn();
+        return;
+    }
     const url = currentUrl();
     const entry = await getEntry(url);
     if (!entry) {
@@ -455,22 +463,34 @@ function updateVoteButtons() {
 }
 
 function updatePlayPauseBtn() {
-    playPauseBtn.innerHTML = running ? "&#9209;" : "&#9654;";
-    playPauseBtn.title = running ? "Pause" : "Play";
+    const stopped = !running || pendingStop;
+    playPauseBtn.innerHTML = stopped ? "&#9654;" : "&#9209;";
+    playPauseBtn.title = stopped ? "Play" : "Pause";
 }
 
 playPauseBtn.addEventListener("click", () => {
-    if (running) stop();
-    else play();
+    if (running) {
+        if (pendingStop) {
+            // Cancel the pending stop so the cycle continues.
+            pendingStop = false;
+            console.log("[stop] pending stop cancelled by play");
+        } else {
+            pendingStop = true;
+            console.log("[stop] stop requested; will halt when the next entry would be shown");
+        }
+    } else {
+        play();
+        return; // play() updates the button
+    }
     updatePlayPauseBtn();
 });
 
 // Auto-stop when the window regains focus (e.g. cursor comes from another monitor)
 function autoPauseOnFocus(source) {
     console.log("[focus] autoPauseOnFocus from", source, ". running:", running, "media:", currentMediaUrl, "hasFocus:", document.hasFocus(), "visibility:", document.visibilityState);
-    if (running) {
-        console.log("Auto-paused (window gained focus). URL:", currentUrl(), "media:", currentMediaUrl);
-        stop();
+    if (running && !pendingStop) {
+        console.log("Auto-pause requested (window gained focus). URL:", currentUrl(), "media:", currentMediaUrl);
+        pendingStop = true;
         updatePlayPauseBtn();
     }
 }

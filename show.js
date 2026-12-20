@@ -531,6 +531,19 @@ document.getElementById("favBtn").addEventListener("click", () => actOnPost("fav
 document.getElementById("upBtn").addEventListener("click", () => actOnPost("up"));
 document.getElementById("downBtn").addEventListener("click", () => actOnPost("down"));
 
+document.getElementById("openPostBtn").addEventListener("click", () => {
+    if (!currentPostId || !apiBase) {
+        console.warn("No post to open (id:", currentPostId, "apiBase:", apiBase, ")");
+        return;
+    }
+    if (running) {
+        pendingStop = true;
+        console.log("[stop] stop requested; will halt when the next entry would be shown");
+        updatePlayPauseBtn();
+    }
+    browser.tabs.create({ url: `${apiBase}/posts/${currentPostId}` });
+});
+
 document.addEventListener("keydown", (event) => {
     const actions = { ArrowUp: "up", ArrowDown: "down", ArrowRight: "fav" };
     const action = actions[event.key];

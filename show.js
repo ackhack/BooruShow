@@ -155,7 +155,6 @@ async function nextItem() {
 function showMedia(mediaUrl) {
     currentMediaUrl = mediaUrl;
     frame.src = mediaUrl;
-    centerOverlay.style.display = "none";
 
     const sec = parseFloat(intervalInput.value) || 5;
     const isVideo = /\.(mp4|webm|ogv|mov|m4v)(\?|$)/i.test(mediaUrl);
@@ -175,13 +174,6 @@ function showMedia(mediaUrl) {
         };
         window.addEventListener("message", videoEndedHandler);
     } else {
-        // Show the centered overlay once the iframe's raw-image document has loaded.
-        const onLoad = () => {
-            frame.removeEventListener("load", onLoad);
-            centerOverlay.src = mediaUrl;
-            centerOverlay.style.display = "block";
-        };
-        frame.addEventListener("load", onLoad);
         setInterval2(sec);
     }
 }

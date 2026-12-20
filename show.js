@@ -35,6 +35,7 @@ let videoPollId = null;
 let focusWatchId = null;
 let hadFocus = true;
 let currentMediaUrl = null;
+let currentPostId = null;
 
 function currentUrl() {
     return urlInput.value.trim();
@@ -81,6 +82,7 @@ async function nextItem() {
     }
     const item = entry.data[entry.index++];
     if (entry.index >= entry.data.length) cache.delete(url);
+    currentPostId = item?.id ?? null;
 
     const variants = item?.media_asset?.variants;
     const mediaUrl = Array.isArray(variants) && variants.length > 0
@@ -261,15 +263,15 @@ document.getElementById("toggleSideBtn").addEventListener("click", () => {
 });
 
 document.getElementById("favBtn").addEventListener("click", () => {
-    console.log("Favorite:", currentUrl(), "media:", currentMediaUrl);
+    console.log("Favorite: post id:", currentPostId, "url:", currentUrl(), "media:", currentMediaUrl);
 });
 
 document.getElementById("upBtn").addEventListener("click", () => {
-    console.log("Upvote:", currentUrl(), "media:", currentMediaUrl);
+    console.log("Upvote: post id:", currentPostId, "url:", currentUrl(), "media:", currentMediaUrl);
 });
 
 document.getElementById("downBtn").addEventListener("click", () => {
-    console.log("Downvote:", currentUrl(), "media:", currentMediaUrl);
+    console.log("Downvote: post id:", currentPostId, "url:", currentUrl(), "media:", currentMediaUrl);
 });
 
 const playPauseBtn = document.getElementById("playPauseBtn");

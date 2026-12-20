@@ -66,25 +66,18 @@ function refreshApiBase() {
     }
 }
 
-function requestJson(method, url, body) {
-    return new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open(method, withAuth(url), true);
-        xhr.responseType = "json";
-        xhr.onload = () => {
-            let data = null;
-            try { data = xhr.response; } catch { /* non-JSON body */ }
-            resolve({ status: xhr.status, data });
-        };
-        xhr.onerror = () => reject(new Error("Network error"));
-        xhr.ontimeout = () => reject(new Error("Timeout"));
-        if (body !== undefined) {
-            xhr.setRequestHeader("Content-Type", "application/json");
-            xhr.send(JSON.stringify(body));
-        } else {
-            xhr.send();
-        }
+async function requestJson(method, url, body) {
+    // credentials: "omit" is required: the booru rejects requests that carry
+    // both an API key param and a login cookie.
+    const response = await fetch(withAuth(url), {
+        method,
+        credentials: "omit",
+        headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
     });
+    let data = null;
+    try { data = await response.json(); } catch { /* non-JSON body */ }
+    return { status: response.status, data };
 }
 
 function setInterval2(sec) {

@@ -12,6 +12,10 @@ async function saveSettings(items) {
 const frame = document.getElementById("frame");
 const frameWrap = document.getElementById("frameWrap");
 
+// Injected into the iframe's raw-image document to center the image instead of
+// letting the browser lay it out at natural size in the top-left corner.
+const IMAGE_CENTER_CSS = `html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;display:flex;align-items:center;justify-content:center}img{max-width:100%;max-height:100%;object-fit:contain}`;
+
 const urlInput = document.getElementById("urlInput");
 const historySelect = document.getElementById("historySelect");
 const intervalInput = document.getElementById("intervalInput");
@@ -154,11 +158,11 @@ async function nextItem() {
 
 function showMedia(mediaUrl) {
     currentMediaUrl = mediaUrl;
-    frame.src = mediaUrl;
 
     const sec = parseFloat(intervalInput.value) || 5;
     const isVideo = /\.(mp4|webm|ogv|mov|m4v)(\?|$)/i.test(mediaUrl);
     if (isVideo) {
+        frame.src = mediaUrl;
         startFocusWatch();
         waitUntilVideoEnds(() => {
             waitTimeoutId = null;
@@ -174,7 +178,47 @@ function showMedia(mediaUrl) {
         };
         window.addEventListener("message", videoEndedHandler);
     } else {
+        // The image is cross-origin from the extension page, so the iframe's
+        // contentDocument is inaccessible and the image pins to the top-left.
+        // Fetch it as a blob (same-origin to the extension) and load that into
+        // the iframe, so the raw-image document can be restyled to center it.
+        loadImageIntoFrame(mediaUrl);
         setInterval2(sec);
+    }
+}
+
+let blobUrlRevoker = null;
+async function loadImageIntoFrame(mediaUrl) {
+    if (blobUrlRevoker !== null) { URL.revokeObjectURL(blobUrlRevoker); blobUrlRevoker = null; }
+    try {
+        const resp = await fetch(mediaUrl);
+        const blob = await resp.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        blobUrlRevoker = blobUrl;
+        const onLoad = () => {
+            frame.removeEventListener("load", onLoad);
+            try {
+                const doc = frame.contentDocument;
+                console.log("[img] blob iframe load. contentDocument:", !!doc, "url:", doc?.URL, "body:", doc?.body?.tagName, "img:", doc?.querySelector("img")?.src);
+                if (!doc) return;
+                const style = doc.createElement("style");
+                style.textContent = IMAGE_CENTER_CSS;
+                doc.head.appendChild(style);
+                const img = doc.querySelector("img");
+                if (img) {
+                    img.style.maxWidth = "100%";
+                    img.style.maxHeight = "100%";
+                    img.style.objectFit = "contain";
+                }
+            } catch (err) {
+                console.log("[img] injection failed:", err.message);
+            }
+        };
+        frame.addEventListener("load", onLoad);
+        frame.src = blobUrl;
+    } catch (err) {
+        console.log("[img] blob fetch failed, falling back to direct src:", err.message);
+        frame.src = mediaUrl;
     }
 }
 

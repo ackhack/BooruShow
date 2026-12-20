@@ -12,15 +12,6 @@ async function saveSettings(items) {
 const frame = document.getElementById("frame");
 const frameWrap = document.getElementById("frameWrap");
 
-// Media files are loaded directly in the iframe, which renders them top-left
-// at natural size. This transparent overlay renders the same URL centered.
-// The iframe stays as the top layer so the video's ended event still works.
-const centerOverlay = document.createElement("img");
-centerOverlay.style.cssText =
-    "position:absolute; inset:0; width:100%; height:100%; object-fit:contain; display:none; pointer-events:none;";
-frameWrap.style.position = "relative";
-frameWrap.appendChild(centerOverlay);
-
 const urlInput = document.getElementById("urlInput");
 const historySelect = document.getElementById("historySelect");
 const intervalInput = document.getElementById("intervalInput");

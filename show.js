@@ -425,6 +425,9 @@ async function actOnPost(action) {
                 currentFav = true;
                 updateVoteButtons();
                 console.log("[fav] favorited post", id);
+                // Favoriting also upvotes the post on Danbooru, so refresh the
+                // vote state to pick up the new score and vote record.
+                fetchVoteState({ id });
             } else {
                 console.warn("[fav] failed:", status, data);
             }
@@ -511,6 +514,14 @@ document.getElementById("toggleSideBtn").addEventListener("click", () => {
     localStorage.setItem("sidebarRight", right ? "true" : "false");
 });
 
+document.getElementById("nextBtn").addEventListener("click", () => {
+    if (pendingStop) {
+        pendingStop = false;
+        console.log("[stop] pending stop cancelled by next");
+        updatePlayPauseBtn();
+    }
+    nextItem();
+});
 document.getElementById("favBtn").addEventListener("click", () => actOnPost("fav"));
 document.getElementById("upBtn").addEventListener("click", () => actOnPost("up"));
 document.getElementById("downBtn").addEventListener("click", () => actOnPost("down"));

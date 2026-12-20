@@ -101,7 +101,6 @@ function stop() {
 
 async function play() {
     const url = currentUrl();
-    console.log("Play requested. URL:", url);
     if (!url) return;
     refreshApiBase();
     stop();
@@ -240,31 +239,52 @@ function onVideoEnded() {
     nextItem();
 }
 
-async function fetchVoteState(item) {
+let stateSettled = Promise.resolve();
+
+function fetchVoteState(item) {
     if (!apiBase || !item?.id) return;
     const id = item.id;
-    requestJson("GET", `${apiBase}/posts/${id}.json`)
-        .then(({ status, data }) => {
-            if (currentPostId !== id) return;
-            if (status >= 200 && status < 300 && data) {
-                currentScore = data.score ?? 0;
-                currentFav = Boolean(data.is_favorited ?? data.is_faved ?? null);
-                updateVoteButtons();
-                console.log("[vote] state for post", id, ": score", currentScore, "favorited", currentFav);
-            }
-        })
-        .catch((err) => console.log("[vote] state fetch failed:", err.message));
-    requestJson("GET", `${apiBase}/post_votes.json?search[post_id]=${id}`)
-        .then(({ status, data }) => {
-            if (currentPostId !== id) return;
-            if (status >= 200 && status < 300 && Array.isArray(data) && data.length > 0) {
-                // A vote record for the current user exists on this post.
-                currentVoteId = data[0].id ?? null;
-                currentScore = data[0].score ?? currentScore;
-                console.log("[vote] own vote for post", id, ":", currentScore, "record", currentVoteId);
-            }
-        })
-        .catch((err) => console.log("[vote] own-vote fetch failed:", err.message));
+    stateSettled = Promise.all([
+        requestJson("GET", `${apiBase}/posts/${id}.json`)
+            .then(({ status, data }) => {
+                if (currentPostId !== id) return;
+                if (status >= 200 && status < 300 && data) {
+                    currentScore = data.score ?? 0;
+                    currentFav = Boolean(data.is_favorited ?? data.is_faved ?? null);
+                    updateVoteButtons();
+                    console.log("[vote] state for post", id, ": score", currentScore, "favorited", currentFav);
+                }
+            })
+            .catch((err) => console.log("[vote] state fetch failed:", err.message)),
+        requestJson("GET", `${apiBase}/post_votes.json?search[post_id]=${id}`)
+            .then(({ status, data }) => {
+                if (currentPostId !== id) return;
+                if (status >= 200 && status < 300 && Array.isArray(data) && data.length > 0) {
+                    // A vote record for the current user exists on this post.
+                    currentVoteId = data[0].id ?? null;
+                    currentScore = data[0].score ?? currentScore;
+                    updateVoteButtons();
+                    console.log("[vote] own vote for post", id, ":", currentScore, "record", currentVoteId);
+                }
+            })
+            .catch((err) => console.log("[vote] own-vote fetch failed:", err.message)),
+    ]);
+}
+
+// Awaited variant of the own-vote part of fetchVoteState, used when a toggle-off
+// needs the record id but the fire-and-forget fetch has not landed yet.
+async function fetchOwnVoteRecord(id) {
+    try {
+        const { status, data } = await requestJson("GET", `${apiBase}/post_votes.json?search[post_id]=${id}`);
+        if (currentPostId !== id) return;
+        if (status >= 200 && status < 300 && Array.isArray(data) && data.length > 0) {
+            currentVoteId = data[0].id ?? null;
+            currentScore = data[0].score ?? currentScore;
+            updateVoteButtons();
+        }
+    } catch (err) {
+        console.log("[vote] own-vote fetch failed:", err.message);
+    }
 }
 
 async function actOnPost(action) {
@@ -272,6 +292,10 @@ async function actOnPost(action) {
         console.warn("No post to act on (id:", currentPostId, "apiBase:", apiBase, ")");
         return;
     }
+    // A newly displayed post's state fetches may still be in flight; wait for
+    // them so the toggle decision (and colors) use complete state.
+    await stateSettled;
+    if (!currentPostId || !apiBase) return;
     const id = currentPostId;
     try {
         if (action === "up" || action === "down") {
@@ -280,9 +304,11 @@ async function actOnPost(action) {
                 // Toggle off: the server only accepts score 1/-1 on create; removal
                 // is a soft-delete of the vote record: DELETE /post_votes/:id.
                 if (currentVoteId === null) {
+                    // Record id unknown (own-vote fetch still in flight); refetch
+                    // and retry once so the removal does not require a second click.
                     console.warn("[vote] no vote record id for post", id, "; refetching state");
-                    fetchVoteState({ id });
-                    return;
+                    await fetchOwnVoteRecord(id);
+                    if (currentVoteId === null || currentPostId !== id) return;
                 }
                 const { status, data } = await requestJson("DELETE", `${apiBase}/post_votes/${currentVoteId}.json`);
                 if (status >= 200 && status < 300) {

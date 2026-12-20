@@ -42,6 +42,7 @@ let currentPostId = null;
 let currentScore = 0;
 let currentVoteId = null; // id of the current user's vote record on the post, for removal
 let currentFav = null; // null = unknown, true = favorited, false = not
+let currentUserId = null; // resolved from the login name; needed to query own favorites
 let apiBase = null;
 let apiLogin = "";
 let apiKey = "";
@@ -113,6 +114,7 @@ async function play() {
     await saveSettings({ url, login: apiLogin, apiKey });
     saveHistory(url);
     console.log("Playing. URL:", url);
+    fetchUserId();
     await nextItem();
 }
 
@@ -249,6 +251,29 @@ function onVideoEnded() {
 
 let stateSettled = Promise.resolve();
 
+// Resolve the login name to a user id once; the favorites index needs it to
+// identify the current user's own favorites among the visible ones.
+let userIdPromise = null;
+function fetchUserId() {
+    if (!apiBase || !apiLogin) return Promise.resolve(null);
+    if (userIdPromise) return userIdPromise;
+    userIdPromise = requestJson("GET", `${apiBase}/users.json?search[name]=${encodeURIComponent(apiLogin)}`)
+        .then(({ status, data }) => {
+            if (status >= 200 && status < 300 && Array.isArray(data) && data.length > 0) {
+                currentUserId = data[0].id ?? null;
+                console.log("[fav] resolved login", apiLogin, "to user id", currentUserId);
+            } else {
+                console.warn("[fav] could not resolve login", apiLogin, "to a user");
+            }
+            return currentUserId;
+        })
+        .catch((err) => {
+            console.log("[fav] user id fetch failed:", err.message);
+            return null;
+        });
+    return userIdPromise;
+}
+
 function fetchVoteState(item) {
     if (!apiBase || !item?.id) return;
     const id = item.id;
@@ -258,9 +283,8 @@ function fetchVoteState(item) {
                 if (currentPostId !== id) return;
                 if (status >= 200 && status < 300 && data) {
                     currentScore = data.score ?? 0;
-                    currentFav = Boolean(data.is_favorited ?? data.is_faved ?? null);
                     updateVoteButtons();
-                    console.log("[vote] state for post", id, ": score", currentScore, "favorited", currentFav);
+                    console.log("[vote] state for post", id, ": score", currentScore);
                 }
             })
             .catch((err) => console.log("[vote] state fetch failed:", err.message)),
@@ -276,7 +300,35 @@ function fetchVoteState(item) {
                 }
             })
             .catch((err) => console.log("[vote] own-vote fetch failed:", err.message)),
+        fetchFavoriteState(id),
     ]);
+}
+
+// The posts JSON of this Danbooru version has no is_favorited field, so the
+// favorite state is queried from the favorites index instead.
+async function fetchFavoriteState(id) {
+    const userId = await fetchUserId();
+    if (currentPostId !== id) return;
+    if (userId === null) {
+        console.log("[fav] favorite state of post", id, "unknown (no user id)");
+        return;
+    }
+    try {
+        const { status, data } = await requestJson(
+            "GET",
+            `${apiBase}/favorites.json?search[post_id]=${id}&search[user_id]=${userId}`
+        );
+        if (currentPostId !== id) return;
+        if (status >= 200 && status < 300 && Array.isArray(data)) {
+            currentFav = data.length > 0;
+            updateVoteButtons();
+            console.log("[fav] state for post", id, ": favorited", currentFav);
+        } else {
+            console.warn("[fav] state fetch failed:", status, data);
+        }
+    } catch (err) {
+        console.log("[fav] state fetch failed:", err.message);
+    }
 }
 
 // Awaited variant of the own-vote part of fetchVoteState, used when a toggle-off

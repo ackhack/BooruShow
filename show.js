@@ -352,6 +352,13 @@ async function actOnPost(action) {
         console.warn("No post to act on (id:", currentPostId, "apiBase:", apiBase, ")");
         return;
     }
+    // Actively interacting with the post means the user wants to keep watching
+    // it: cancel any deferred stop so the cycle continues afterwards.
+    if (pendingStop) {
+        pendingStop = false;
+        console.log("[stop] pending stop cancelled by vote/favorite action");
+        updatePlayPauseBtn();
+    }
     // A newly displayed post's state fetches may still be in flight; wait for
     // them so the toggle decision (and colors) use complete state.
     await stateSettled;

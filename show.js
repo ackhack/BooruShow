@@ -291,10 +291,12 @@ function fetchVoteState(item) {
         requestJson("GET", `${apiBase}/post_votes.json?search[post_id]=${id}`)
             .then(({ status, data }) => {
                 if (currentPostId !== id) return;
-                if (status >= 200 && status < 300 && Array.isArray(data) && data.length > 0) {
-                    // A vote record for the current user exists on this post.
-                    currentVoteId = data[0].id ?? null;
-                    currentScore = data[0].score ?? currentScore;
+                if (status >= 200 && status < 300 && Array.isArray(data)) {
+                    // A vote record for the current user exists on this post;
+                    // an empty list means the vote is gone (e.g. removed with
+                    // the post's favorite).
+                    currentVoteId = data[0]?.id ?? null;
+                    if (data.length > 0) currentScore = data[0].score ?? currentScore;
                     updateVoteButtons();
                     console.log("[vote] own vote for post", id, ":", currentScore, "record", currentVoteId);
                 }
@@ -412,6 +414,9 @@ async function actOnPost(action) {
                     currentFav = false;
                     updateVoteButtons();
                     console.log("[fav] removed favorite on post", id);
+                    // Danbooru also removes the favorite's upvote, so refresh
+                    // the vote state to pick up the new score and record id.
+                    fetchVoteState({ id });
                 } else {
                     console.warn("[fav] un-favorite failed:", status, data);
                 }

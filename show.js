@@ -129,6 +129,7 @@ async function nextItem() {
     currentScore = item?.score ?? 0;
     currentVoteId = null;
     currentFav = null;
+    updateVoteButtons();
     fetchVoteState(item);
 
     const variants = item?.media_asset?.variants;
@@ -248,6 +249,7 @@ async function fetchVoteState(item) {
             if (status >= 200 && status < 300 && data) {
                 currentScore = data.score ?? 0;
                 currentFav = Boolean(data.is_favorited ?? data.is_faved ?? null);
+                updateVoteButtons();
                 console.log("[vote] state for post", id, ": score", currentScore, "favorited", currentFav);
             }
         })
@@ -287,6 +289,7 @@ async function actOnPost(action) {
                     console.log("[vote] removed vote", currentVoteId, "on post", id);
                     currentScore = 0;
                     currentVoteId = null;
+                    updateVoteButtons();
                 } else {
                     console.warn("[vote] removal failed:", status, data);
                 }
@@ -300,6 +303,7 @@ async function actOnPost(action) {
             });
             if (status >= 200 && status < 300) {
                 currentScore = want;
+                updateVoteButtons();
                 const label = action === "up" ? "upvoted" : "downvoted";
                 console.log(`[vote] ${label} post ${id} (score ${want})`);
                 // Fetch the new vote record id so a subsequent click can remove it.
@@ -313,6 +317,7 @@ async function actOnPost(action) {
                 const { status, data } = await requestJson("DELETE", `${apiBase}/favorites/${id}.json`);
                 if (status >= 200 && status < 300) {
                     currentFav = false;
+                    updateVoteButtons();
                     console.log("[fav] removed favorite on post", id);
                 } else {
                     console.warn("[fav] un-favorite failed:", status, data);
@@ -325,6 +330,7 @@ async function actOnPost(action) {
             });
             if (status >= 200 && status < 300) {
                 currentFav = true;
+                updateVoteButtons();
                 console.log("[fav] favorited post", id);
             } else {
                 console.warn("[fav] failed:", status, data);
@@ -412,6 +418,15 @@ document.getElementById("upBtn").addEventListener("click", () => actOnPost("up")
 document.getElementById("downBtn").addEventListener("click", () => actOnPost("down"));
 
 const playPauseBtn = document.getElementById("playPauseBtn");
+const upBtn = document.getElementById("upBtn");
+const downBtn = document.getElementById("downBtn");
+const favBtn = document.getElementById("favBtn");
+
+function updateVoteButtons() {
+    upBtn.classList.toggle("active", currentScore === 1);
+    downBtn.classList.toggle("active", currentScore === -1);
+    favBtn.classList.toggle("active", currentFav === true);
+}
 
 function updatePlayPauseBtn() {
     playPauseBtn.innerHTML = running ? "&#9209;" : "&#9654;";

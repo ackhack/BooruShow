@@ -340,8 +340,10 @@ async function getEntry(jsonUrl) {
     if (entry && Array.isArray(entry.data) && entry.index < entry.data.length) return entry;
 
     try {
+        console.log("[fetch] fetching posts.json:", jsonUrl);
         const response = await fetchUrl(jsonUrl);
         if (!Array.isArray(response)) throw new Error("Expected a JSON array");
+        console.log("[fetch] got", Array.isArray(response) ? response.length : "?", "posts");
         entry = { data: response, index: 0 };
         cache.set(jsonUrl, entry);
     } catch (err) {
@@ -431,12 +433,46 @@ function autoPauseOnFocus(source) {
         updatePlayPauseBtn();
     }
 }
-window.addEventListener("focus", () => autoPauseOnFocus("focus event"));
-window.addEventListener("focusin", () => autoPauseOnFocus("focusin event"));
+
+// Focus tracking: only pause on a genuine lost->gained transition of the whole
+// window. Intra-page focus changes (clicking the sidebar buttons, which fires
+// focusin/focus on the already-focused page) must not pause the cycle.
+let hadWindowFocus = document.hasFocus();
+let focusLeaveTime = 0;
+
+function noteFocusLoss() {
+    hadWindowFocus = false;
+    focusLeaveTime = Date.now();
+    console.log("[focus] window focus lost (blur/hidden)");
+}
+
+function maybeAutoPause(source) {
+    if (!running) return;
+    const focused = document.hasFocus();
+    if (focused && !hadWindowFocus) {
+        // Firefox fires window focus/focusin again when a button inside the page
+        // is clicked; if focus never actually left, this is not a real return.
+        if (focusLeaveTime !== 0 && Date.now() - focusLeaveTime < 500) {
+            console.log("[focus] ignoring", source, ": focus re-gained <500ms after loss (intra-page)");
+            hadWindowFocus = true;
+            focusLeaveTime = 0;
+            return;
+        }
+        console.log("[focus] focus watch: focus regained");
+        autoPauseOnFocus(source);
+    }
+    hadWindowFocus = focused;
+    if (!focused) focusLeaveTime = Date.now();
+}
+
+window.addEventListener("blur", noteFocusLoss);
+window.addEventListener("focus", () => maybeAutoPause("focus event"));
+window.addEventListener("focusin", () => maybeAutoPause("focusin event"));
 // Backup: the focus event can be missed if the page wasn't the active document.
 document.addEventListener("visibilitychange", () => {
     console.log("[focus] visibilitychange. visibility:", document.visibilityState, "hasFocus:", document.hasFocus());
-    if (document.visibilityState === "visible" && document.hasFocus()) autoPauseOnFocus("visibilitychange");
+    if (document.visibilityState !== "visible") noteFocusLoss();
+    else maybeAutoPause("visibilitychange");
 });
 
 // Firefox can swallow the focus event after an iframe video ends, so also poll
@@ -444,13 +480,13 @@ document.addEventListener("visibilitychange", () => {
 function startFocusWatch() {
     if (focusWatchId !== null) return;
     hadFocus = document.hasFocus();
+    hadWindowFocus = hadFocus;
     console.log("[focus] focus watch started. hadFocus:", hadFocus);
     focusWatchId = setInterval(() => {
         if (!running) { clearInterval(focusWatchId); focusWatchId = null; return; }
         const focused = document.hasFocus();
         if (focused && !hadFocus) {
-            console.log("[focus] focus watch: focus regained");
-            autoPauseOnFocus("focus watch poll");
+            maybeAutoPause("focus watch poll");
         }
         hadFocus = focused;
     }, 300);

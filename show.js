@@ -532,13 +532,9 @@ document.getElementById("upBtn").addEventListener("click", () => actOnPost("up")
 document.getElementById("downBtn").addEventListener("click", () => actOnPost("down"));
 
 document.addEventListener("keydown", (event) => {
-    console.log("a");
-    // if (event.target !== document.body) return;
-    console.log("b");
     const actions = { ArrowUp: "up", ArrowDown: "down", ArrowRight: "fav" };
     const action = actions[event.key];
     if (!action) return;
-    console.log("c");
     event.preventDefault();
     actOnPost(action);
 });

@@ -39,6 +39,7 @@ let hadFocus = true;
 let currentMediaUrl = null;
 let currentPostId = null;
 let currentScore = 0;
+let currentVoteId = null; // id of the current user's vote record on the post, for removal
 let currentFav = null; // null = unknown, true = favorited, false = not
 let apiBase = null;
 let apiLogin = "";
@@ -126,6 +127,7 @@ async function nextItem() {
     if (entry.index >= entry.data.length) cache.delete(url);
     currentPostId = item?.id ?? null;
     currentScore = item?.score ?? 0;
+    currentVoteId = null;
     currentFav = null;
     fetchVoteState(item);
 
@@ -255,8 +257,9 @@ async function fetchVoteState(item) {
             if (currentPostId !== id) return;
             if (status >= 200 && status < 300 && Array.isArray(data) && data.length > 0) {
                 // A vote record for the current user exists on this post.
+                currentVoteId = data[0].id ?? null;
                 currentScore = data[0].score ?? currentScore;
-                console.log("[vote] own vote for post", id, ":", currentScore);
+                console.log("[vote] own vote for post", id, ":", currentScore, "record", currentVoteId);
             }
         })
         .catch((err) => console.log("[vote] own-vote fetch failed:", err.message));
@@ -271,25 +274,54 @@ async function actOnPost(action) {
     try {
         if (action === "up" || action === "down") {
             const want = action === "up" ? 1 : -1;
-            // Toggle: clicking the same vote again removes it.
-            const score = currentScore === want ? 0 : want;
+            if (currentScore === want) {
+                // Toggle off: the server only accepts score 1/-1 on create; removal
+                // is a soft-delete of the vote record: DELETE /post_votes/:id.
+                if (currentVoteId === null) {
+                    console.warn("[vote] no vote record id for post", id, "; refetching state");
+                    fetchVoteState({ id });
+                    return;
+                }
+                const { status, data } = await requestJson("DELETE", `${apiBase}/post_votes/${currentVoteId}.json`);
+                if (status >= 200 && status < 300) {
+                    console.log("[vote] removed vote", currentVoteId, "on post", id);
+                    currentScore = 0;
+                    currentVoteId = null;
+                } else {
+                    console.warn("[vote] removal failed:", status, data);
+                }
+                return;
+            }
+            // Flat params: the server's create action reads params[:post_id]/params[:score]
+            // directly; a nested {"post_vote": ...} body leaves score nil and 500s.
             const { status, data } = await requestJson("POST", `${apiBase}/posts/${id}/votes.json`, {
-                post_vote: { post_id: id, score },
+                post_id: id,
+                score: want,
             });
             if (status >= 200 && status < 300) {
-                currentScore = score;
-                const label = score === 0 ? "removed vote on" : action === "up" ? "upvoted" : "downvoted";
-                console.log(`[vote] ${label} post ${id} (score ${score})`);
+                currentScore = want;
+                const label = action === "up" ? "upvoted" : "downvoted";
+                console.log(`[vote] ${label} post ${id} (score ${want})`);
+                // Fetch the new vote record id so a subsequent click can remove it.
+                fetchVoteState({ id });
             } else {
                 console.warn(`[vote] failed (${status}):`, data);
             }
         } else if (action === "fav") {
+            // Toggle: DELETE /favorites/:post_id removes the current user's favorite.
             if (currentFav === true) {
-                console.log("[fav] post", id, "is already favorited");
+                const { status, data } = await requestJson("DELETE", `${apiBase}/favorites/${id}.json`);
+                if (status >= 200 && status < 300) {
+                    currentFav = false;
+                    console.log("[fav] removed favorite on post", id);
+                } else {
+                    console.warn("[fav] un-favorite failed:", status, data);
+                }
                 return;
             }
+            // Flat param: the server's create action reads params[:post_id] directly.
             const { status, data } = await requestJson("POST", `${apiBase}/favorites.json`, {
-                favorite: { post_id: id },
+                post_id: id,
             });
             if (status >= 200 && status < 300) {
                 currentFav = true;

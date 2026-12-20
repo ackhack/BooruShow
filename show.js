@@ -502,8 +502,13 @@ historySelect.addEventListener("change", () => {
 });
 
 // Sidebar buttons
+if (localStorage.getItem("sidebarRight") === "true") {
+    document.getElementById("main").classList.add("sidebar-right");
+}
+
 document.getElementById("toggleSideBtn").addEventListener("click", () => {
-    document.getElementById("main").classList.toggle("sidebar-right");
+    const right = document.getElementById("main").classList.toggle("sidebar-right");
+    localStorage.setItem("sidebarRight", right ? "true" : "false");
 });
 
 document.getElementById("favBtn").addEventListener("click", () => actOnPost("fav"));

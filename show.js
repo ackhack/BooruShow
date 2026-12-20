@@ -3,7 +3,7 @@ const MAX_HISTORY = 50;
 // Firefox-only storage API; optional so the page still works without it.
 const store = typeof browser !== "undefined" ? browser.storage.local : null;
 async function loadSettings() {
-    return store ? store.get(["url", "intervalSec"]) : {};
+    return store ? store.get(["url", "intervalSec", "login", "apiKey"]) : {};
 }
 async function saveSettings(items) {
     if (store) await store.set(items);
@@ -24,6 +24,8 @@ frameWrap.appendChild(centerOverlay);
 const urlInput = document.getElementById("urlInput");
 const historySelect = document.getElementById("historySelect");
 const intervalInput = document.getElementById("intervalInput");
+const loginInput = document.getElementById("loginInput");
+const apiKeyInput = document.getElementById("apiKeyInput");
 
 const cache = new Map(); // jsonUrl -> { data, index }
 
@@ -39,6 +41,17 @@ let currentPostId = null;
 let currentScore = 0;
 let currentFav = null; // null = unknown, true = favorited, false = not
 let apiBase = null;
+let apiLogin = "";
+let apiKey = "";
+
+// Rails rejects writes whose Origin doesn't match the server (CSRF), so
+// authenticated API params are used instead of the session cookie.
+function withAuth(url) {
+    const u = new URL(url);
+    if (apiLogin) u.searchParams.set("login", apiLogin);
+    if (apiKey) u.searchParams.set("api_key", apiKey);
+    return u.toString();
+}
 
 function currentUrl() {
     return urlInput.value.trim();
@@ -56,9 +69,7 @@ function refreshApiBase() {
 function requestJson(method, url, body) {
     return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
-        xhr.open(method, url, true);
-        // Ride the user's booru session cookie; harmless on same-origin.
-        xhr.withCredentials = true;
+        xhr.open(method, withAuth(url), true);
         xhr.responseType = "json";
         xhr.onload = () => {
             let data = null;
@@ -102,7 +113,9 @@ async function play() {
     stop();
     running = true;
     updatePlayPauseBtn();
-    await saveSettings({ url });
+    apiLogin = loginInput.value.trim();
+    apiKey = apiKeyInput.value.trim();
+    await saveSettings({ url, login: apiLogin, apiKey });
     saveHistory(url);
     console.log("Playing. URL:", url);
     await nextItem();
@@ -424,4 +437,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     const data = await loadSettings();
     if (data.url) urlInput.value = data.url;
     intervalInput.value = data.intervalSec || 5;
+    if (data.login) loginInput.value = data.login;
+    if (data.apiKey) apiKeyInput.value = data.apiKey;
+    apiLogin = loginInput.value.trim();
+    apiKey = apiKeyInput.value.trim();
 });

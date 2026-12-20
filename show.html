@@ -34,6 +34,13 @@
       border: 1px solid #444;
     }
     #intervalInput { width: 60px; }
+    #loginInput, #apiKeyInput {
+      width: 110px;
+      padding: 6px;
+      background: #222;
+      color: #eee;
+      border: 1px solid #444;
+    }
     #main {
       flex: 1;
       display: flex;
@@ -83,6 +90,8 @@
       <option value="">History...</option>
     </select>
     <label>Interval <input type="number" id="intervalInput" min="1"></label>
+    <input type="text" id="loginInput" placeholder="Login">
+    <input type="password" id="apiKeyInput" placeholder="API key">
   </header>
   <div id="main">
     <aside id="sidebar">

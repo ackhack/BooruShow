@@ -132,6 +132,15 @@ async function nextItem() {
         console.warn("No entries available for " + url);
         return;
     }
+    // The wait may have been interrupted (e.g. by the next button), so the
+    // outgoing post's timers are still armed and would fire into this new post.
+    if (timerId !== null) { clearTimeout(timerId); timerId = null; }
+    if (waitTimeoutId !== null) { clearTimeout(waitTimeoutId); waitTimeoutId = null; }
+    if (videoPollId !== null) { clearInterval(videoPollId); videoPollId = null; }
+    if (videoEndedHandler !== null) {
+        window.removeEventListener("message", videoEndedHandler);
+        videoEndedHandler = null;
+    }
     const item = entry.data[entry.index++];
     if (entry.index >= entry.data.length) cache.delete(url);
     currentPostId = item?.id ?? null;
